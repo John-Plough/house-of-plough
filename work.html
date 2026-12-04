@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="favicon-32x32.png" sizes="32x32">
   <link rel="icon" type="image/svg+xml" href="favicon.svg" sizes="any">
   <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
-  <link rel="stylesheet" href="css/styles.css?v=soft-launch">
+  <link rel="stylesheet" href="css/styles.css?v=construction-type">
   <meta name="robots" content="noindex">
 </head>
 <body>
@@ -62,7 +62,20 @@
 
   <main class="placeholder-page container" id="main" tabindex="-1">
     <h1><span>Work</span></h1>
-    <p>Under construction.</p>
+    <svg class="construction-sign" viewBox="0 14 400 252" width="400" height="252"
+         role="img" aria-label="Under construction" focusable="false">
+      <g class="construction-sign-assembly" aria-hidden="true">
+        <line x1="200" y1="0" x2="200" y2="138" stroke="var(--orange)"
+              stroke-width="3" stroke-linecap="round"/>
+        <g transform="translate(200 138) scale(.878) translate(-170 -74.67838848939286)"
+           fill="none" stroke="currentColor" stroke-width="7.973" stroke-linecap="round">
+          <use href="assets/logo/hop-optical.svg#roof-left"/>
+          <use href="assets/logo/hop-optical.svg#roof-right"/>
+        </g>
+        <text x="200" y="212">UNDER</text>
+        <text x="200" y="240" textLength="228">CONSTRUCTION</text>
+      </g>
+    </svg>
   </main>
 
   <footer class="site-footer">
@@ -107,5 +120,6 @@
   </footer>
   <script type="module" src="js/logo-hop.js?v=logo-input"></script>
   <script type="module" src="js/navigation.js"></script>
+  <script type="module" src="js/construction-sign.js"></script>
 </body>
 </html>

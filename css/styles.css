@@ -234,7 +234,35 @@ h1 span::after, .contact .text-underline::after, .work-arrow-ink::before {
   text-align: center;
 }
 
-.placeholder-page p { margin: 0; font-size: clamp(1.25rem, 2.15vw, 1.85rem); }
+/* The sign’s viewBox clips the top of the cable, above the visible stage. */
+.construction-sign {
+  display: block;
+  width: min(100%, 25rem);
+  height: auto;
+  overflow: hidden;
+  color: var(--ink);
+}
+.construction-sign text {
+  fill: currentColor;
+  font-family: var(--serif);
+  font-size: 27px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.construction-sign-assembly {
+  transform-box: view-box;
+  transform-origin: 200px -14px;
+}
+.construction-sign-control {
+  display: block;
+  width: min(100%, 25rem);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.construction-sign-control[aria-disabled="true"] { cursor: default; }
 .placeholder-page + .site-footer { flex-grow: 0; }
 
 .hero-intro { grid-area: intro; font-size: clamp(1.25rem, 2.15vw, 1.85rem); }
@@ -694,6 +722,21 @@ h1 span::after, .contact .text-underline::after, .work-arrow-ink::before {
 .logo-intro::backdrop { background: transparent; }
 .logo-intro-stage-focus { height: 100%; outline: none; }
 .logo-intro-stage { display: block; width: 100%; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .logo-intro-playing .hero-heading h1 span::after {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  .logo-intro-complete .hero-heading h1 span::after {
+    animation: reveal-greeting-underline 750ms ease-out 300ms backwards;
+  }
+}
+
+@keyframes reveal-greeting-underline {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
 .logo-intro-playing .brand > .brand-mark { visibility: hidden; }
 .logo-intro-playing { overflow: hidden; }
 .logo-intro-playing.logo-intro-scrollbar { scrollbar-gutter: stable; }

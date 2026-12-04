@@ -7,6 +7,14 @@ const clock = {
   glide: 3634, end: 4134,
 };
 
+const desktopLeadIn = clock.desktopFade + clock.desktopHold;
+const wideFadeDelay = 180;
+const oFadeDuration = 240; // Real milliseconds.
+const smallTakeoff = .10;
+const smallTouchdown = .78;
+const smallPause = clock.smallStarts[1] - clock.smallStarts[0] - clock.smallDuration;
+const prependStart = clock.smallStarts[0] - smallPause - clock.smallDuration;
+
 const reference = {
   width: 276, stageWidth: 640, maxStageWidth: 928, mobileStageWidth: 600,
   landscapeGround: .89, portraitGround: .65, topClearance: .06, verticalRoom: 345,
@@ -63,18 +71,18 @@ function smallHop(elapsed, from, to, height) {
     const amount = squash * smooth(q / .065);
     return [from, 0, 1 + amount, 1 - amount, 0];
   }
-  if (q < .10) {
+  if (q < smallTakeoff) {
     const t = smooth((q - .065) / .035);
     return [from, 0, mix(1 + squash, 1 - stretch, t), mix(1 - squash, 1 + stretch, t), -tilt * t];
   }
-  if (q < .78) {
-    const u = (q - .10) / .68;
+  if (q < smallTouchdown) {
+    const u = (q - smallTakeoff) / (smallTouchdown - smallTakeoff);
     const v = u < .40 ? .5 * u / .40 : .5 + .5 * (u - .40) / .60;
     const amount = stretch * Math.abs(Math.cos(Math.PI * v));
     return [mix(from, to, u), -4 * height * v * (1 - v), 1 - amount, 1 + amount, tilt * (2 * v - 1)];
   }
 
-  const contactTime = (q - .78) * clock.smallDuration;
+  const contactTime = (q - smallTouchdown) * clock.smallDuration;
   const landingTime = .22 * clock.smallDuration;
   const squashEnd = reference.contact + reference.squash;
   const angle = tilt * (1 - smooth(contactTime / landingTime));
@@ -89,10 +97,15 @@ function smallHop(elapsed, from, to, height) {
   return [to, 0, ...recover(squash, progress(contactTime, squashEnd, landingTime)), angle];
 }
 
-function letterPose(time, ratio) {
+function letterPose(time, ratio, prepend = false) {
   const [start, second, final] = reference.oCenters.map(x => (x - 12) * ratio);
   const first = (start + second) / 2;
-  if (time < clock.smallStarts[0]) return [start, 0, 1, 1, 0];
+  if (time < clock.smallStarts[0]) {
+    if (prepend) {
+      return smallHop(time - prependStart, start + (start - first), start, reference.smallHeights[0] * ratio);
+    }
+    return [start, 0, 1, 1, 0];
+  }
   if (time < clock.smallStarts[1]) {
     return smallHop(time - clock.smallStarts[0], start, first, reference.smallHeights[0] * ratio);
   }
@@ -230,7 +243,42 @@ function scene(stage, master) {
   set(shaft, { x2: shaftEnd, y1: hMid, y2: hMid });
   set(blade, { x1: hLeft - stroke / 2, x2: hLeft - stroke / 2, y1: hMid - hHeight * .575, y2: hMid + hHeight * .575 });
 
-  return (time, target, openingOpacity = 1, delayPusher = false) => {
+  // Bound the actual glyph's swept width using maximum squash, stretch and tilt.
+  const halfWidth = Math.max(...xs) - cx;
+  const glyphHeight = cy - Math.min(...master.segments.flatMap(segment => segment.map(([, y]) => y)));
+  const squash = reference.intensity * .65;
+  const stretch = .16 + squash * .35;
+  const tilt = Math.sin(degrees(reference.tilt));
+  const reachY = glyphHeight * (1 + stretch) + 2 * halfWidth * (1 + squash) * tilt;
+  const flightTime = mix(smallTakeoff, smallTouchdown, .75) * clock.smallDuration;
+  const horizontalBounds = time => {
+    const [dx, , sx, sy, angle] = letterPose(prependStart + time, ratio, true);
+    return [
+      cx + dx - lowestPoint(master.segments, cx, cy, sx, sy, angle - 90),
+      cx + dx + lowestPoint(master.segments, cx, cy, sx, sy, angle + 90),
+    ];
+  };
+
+  function extraHopFits(w, height, stageX, size, ground) {
+    const clearance = 8;
+    if (height * ground - (reference.smallHeights[0] * ratio + reachY) * size < clearance) return false;
+    const [left, right] = horizontalBounds(flightTime).map(x => stageX + x * size);
+    // By 75% of the flight, at least half the glyph should be inside the stage.
+    if (Math.min(w, right) - Math.max(0, left) < (right - left) / 2) return false;
+
+    // Check the transformed outline through touchdown, squash and recovery.
+    for (let step = 0; step <= 32; step++) {
+      const time = mix(smallTouchdown, 1, step / 32) * clock.smallDuration;
+      const [left, right] = horizontalBounds(time).map(x => stageX + x * size);
+      if (left < clearance || right > w - clearance) return false;
+    }
+    return true;
+  }
+
+  // Choose the choreography once, so a resize does not switch poses mid-hop.
+  let prepend;
+  return (elapsed, target, desktopLandscape = false) => {
+    const time = Math.max(0, elapsed);
     const bounds = stage.getBoundingClientRect();
     const { width: w, height: height } = bounds;
     const stageWidth = w < 768 ? reference.mobileStageWidth : reference.stageWidth;
@@ -239,6 +287,7 @@ function scene(stage, master) {
     const stageX = w / 2 - center * size;
     const ground = height >= w ? reference.portraitGround : reference.landscapeGround;
     const stageY = height * ground - lettersGround * size;
+    prepend ??= desktopLandscape && extraHopFits(w, height, stageX, size, ground);
     const glide = progress(time, clock.glide, clock.end);
     let x = stageX, y = stageY, scale = size;
     if (glide > 0) {
@@ -249,7 +298,15 @@ function scene(stage, master) {
       y = mix(y, dest.top - bounds.top + (dest.height - viewHeight * to) / 2 - top * to, t);
       scale = mix(size, to, t);
     }
-    set(initialAssembly, { opacity: openingOpacity });
+    const fadeTime = elapsed / clock.speed + desktopLeadIn - (prepend ? wideFadeDelay : 0);
+    const opacity = desktopLandscape ? smooth(progress(fadeTime, 0, clock.desktopFade)) : 1;
+    set(initialAssembly, { opacity });
+    // Begin the reveal late in anticipation so the o becomes distinct in flight.
+    const firstHopStart = prepend ? prependStart : clock.smallStarts[0];
+    const oRevealStart = firstHopStart + smallTakeoff * clock.smallDuration - 30 * clock.speed;
+    const oOpacity = desktopLandscape
+      ? smooth(progress(elapsed, oRevealStart, oRevealStart + oFadeDuration * clock.speed))
+      : 1;
     set(paper, { width: w, height, opacity: 1 - smooth(progress(glide, .24, 1)) });
     set(logo, { transform: `translate(${x} ${y}) scale(${scale})` });
 
@@ -259,7 +316,7 @@ function scene(stage, master) {
     const retract = progress(time, clock.hEnd, clock.pusherEnd);
     const toolX = out(retract) * Math.min(hOffset, (-stageX / size) - hLeft - stroke);
     for (const part of [shaft, blade]) set(part, {
-      transform: `translate(${toolX} 0)`, visibility: retract === 1 || (delayPusher && time < clock.hStart) ? 'hidden' : 'visible',
+      transform: `translate(${toolX} 0)`, visibility: retract === 1 || (desktopLandscape && time < clock.hStart) ? 'hidden' : 'visible',
     });
 
     if (retract < 1) {
@@ -268,11 +325,11 @@ function scene(stage, master) {
       set(shaft, { x1: Math.min(shortestShaftStart, offstageStart) });
     }
 
-    const [oX, oY, sx, sy, angle] = letterPose(time, ratio);
+    const [oX, oY, sx, sy, angle] = letterPose(elapsed, ratio, prepend);
     const bottom = lowestPoint(master.segments, cx, cy, sx, sy, angle);
     // Blend the master's typographic overshoot back after grounded recovery.
     const overshoot = (cy - lettersGround) * smooth(progress(time, clock.recovered, clock.cableEnd));
-    set(travel, { transform: `translate(${cx + oX} ${lettersGround + oY - bottom + overshoot})` });
+    set(travel, { opacity: oOpacity, transform: `translate(${cx + oX} ${lettersGround + oY - bottom + overshoot})` });
     set(turn, { transform: `rotate(${angle})` });
     set(deform, { transform: `scale(${sx} ${sy})` });
 
@@ -322,10 +379,11 @@ async function play(replay = false) {
   const { signal } = listeners;
   let raf, watchdog, shown = false;
   const root = document.documentElement;
-  const finish = () => {
+  const finish = (completed = false) => {
     listeners.abort();
     cancelAnimationFrame(raf);
     clearTimeout(watchdog);
+    if (completed && !reduced.matches) root.classList.add('logo-intro-complete');
     root.classList.remove('logo-intro-playing', 'logo-intro-scrollbar');
     if (dialog.open) dialog.close();
     stage.replaceChildren();
@@ -367,20 +425,18 @@ async function play(replay = false) {
     root.classList.add('logo-intro-playing');
     const { width, height } = stage.getBoundingClientRect();
     const desktopLandscape = width >= 768 && width > height;
-    const fade = desktopLandscape ? clock.desktopFade : 0;
-    const leadIn = desktopLandscape ? fade + clock.desktopHold : 0;
-    paint(0, target, desktopLandscape ? 0 : 1, desktopLandscape);
+    const leadIn = desktopLandscape ? desktopLeadIn : 0;
+    paint(-leadIn * clock.speed, target, desktopLandscape);
     const start = performance.now();
     const frame = now => {
       try {
         const elapsed = Math.max(0, now - start);
-        const time = Math.max(0, elapsed - leadIn) * clock.speed;
+        const time = (elapsed - leadIn) * clock.speed;
         if (time >= clock.end) {
           paint(clock.end, target);
-          finish();
+          finish(true);
         } else {
-          const opacity = elapsed < fade ? smooth(elapsed / fade) : 1;
-          paint(time, target, opacity, desktopLandscape);
+          paint(time, target, desktopLandscape);
           raf = requestAnimationFrame(frame);
         }
       } catch {
